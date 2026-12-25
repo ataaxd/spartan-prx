@@ -118,3 +118,8 @@ Buka `http://localhost:3000/admin`.
 - Aplikasi hanya menerima produk `prsocial-telegram-bot`, sesuai verifier dalam paket bot yang diberikan.
 - Semua lisensi yang dibuat di panel dapat dipakai untuk aktivasi bot ini. Menetapkan batas perangkat `1` akan mengikat satu key ke satu Telegram ID karena bot membentuk `deviceId` dari Telegram ID.
 - Paket (`basic`/`plus`/`pro`) hanya label administratif pada versi ini; validasi yang diterapkan saat ini adalah status, tanggal kedaluwarsa, dan batas perangkat.
+
+
+## Diagnosis jika `/api/verify` mengembalikan HTTP 503
+
+`/api/health` hanya memastikan koneksi database dasar; endpoint verify juga menjalankan query lisensi dan pendaftaran perangkat. Build ini mencatat diagnostic yang disanitasi (tanpa request body, license key, atau database URL) di Vercel Function Logs. Buka **Vercel → Project → Logs**, filter `/api/verify`, lalu lihat `diagnosticId`, `code`, dan `message`. Jangan membagikan nilai rahasia atau connection string.
