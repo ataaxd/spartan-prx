@@ -49,14 +49,18 @@ export async function POST(request) {
     const registered = await sql`
       UPDATE webkey_licenses
       SET device_ids = CASE
-            WHEN ${deviceId} = ANY(device_ids) THEN device_ids
-            WHEN cardinality(device_ids) < max_devices THEN array_append(device_ids, ${deviceId})
-            ELSE device_ids
+            WHEN COALESCE(device_ids, ARRAY[]::TEXT[]) @> ARRAY[${deviceId}::text]
+              THEN COALESCE(device_ids, ARRAY[]::TEXT[])
+            WHEN cardinality(COALESCE(device_ids, ARRAY[]::TEXT[])) < max_devices
+              THEN array_append(COALESCE(device_ids, ARRAY[]::TEXT[]), ${deviceId}::text)
+            ELSE COALESCE(device_ids, ARRAY[]::TEXT[])
           END,
           device_names = CASE
-            WHEN ${deviceId} = ANY(device_ids) OR cardinality(device_ids) < max_devices
-              THEN device_names || jsonb_build_object(${deviceId}, ${deviceName})
-            ELSE device_names
+            WHEN COALESCE(device_ids, ARRAY[]::TEXT[]) @> ARRAY[${deviceId}::text]
+              OR cardinality(COALESCE(device_ids, ARRAY[]::TEXT[])) < max_devices
+              THEN COALESCE(device_names, '{}'::JSONB)
+                   || jsonb_build_object(${deviceId}::text, ${deviceName}::text)
+            ELSE COALESCE(device_names, '{}'::JSONB)
           END,
           last_verified_at = NOW(),
           updated_at = NOW()
@@ -82,8 +86,19 @@ export async function POST(request) {
       status: "active",
       expiresAt: row.expires_at ? new Date(row.expires_at).toISOString() : null,
     }, { status: 200, headers: { "Cache-Control": "no-store" } });
-  } catch {
-    // Do not leak submitted license keys, database details, or internal errors.
-    return NextResponse.json({ ok: false, valid: false, status: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    // Record a sanitized diagnostic in Vercel Function Logs. Never log the
+    // request body, license key, device ID, or database connection string.
+    const diagnosticId = Math.random().toString(36).slice(2, 10);
+    console.error("[WebKey] /api/verify failed", {
+      diagnosticId,
+      name: error?.name || "Error",
+      code: error?.code || error?.cause?.code || null,
+      message: String(error?.message || "Unknown error").slice(0, 300),
+    });
+    return NextResponse.json(
+      { ok: false, valid: false, status: "unavailable", diagnosticId },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }
